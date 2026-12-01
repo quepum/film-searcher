@@ -1,47 +1,152 @@
-### PostgreSQL: хранение фильмов
+# Film Searcher
 
-Нужно добавить PostgreSQL и сделать его основным источником данных для сервиса.
+Сервис на Go: синхронизирует фильмы с внешнего стенда в PostgreSQL, отдаёт их по HTTP/gRPC.
 
-При старте сервис должен синхронизировать локальную БД с внешним фильм-стендом: найти последний доступный фильм, скачать отсутствующие фильмы и сохранить их в PostgreSQL.
+## Быстрый старт: Docker Compose
 
-HTTP и gRPC методы из ДЗ 3 должны сохранить старый контракт, но теперь читать данные из БД, а не ходить во внешний стенд при каждом запросе. Ручки остаются прежними.
+Одна команда собирает образ приложения и поднимает каталог, PostgreSQL и Redis:
 
-### Данные фильма
+```bash
+docker compose up --build
+```
 
-Фильм запрашивается по адресу `{MOVIE_BASE_URL}/{id}/info.0.json`. Стенд возвращает четыре поля:
+Swagger UI: <http://localhost:8080/swagger/index.html>.
 
-- `id` — идентификатор фильма на стенде;
-- `title` — название;
-- `year` — год выпуска;
-- `director` — режиссёр.
+Переопределить фильм-стенд при запуске:
 
-В PostgreSQL нужно сохранять все четыре поля. Идентификатор со стенда должен сохраняться и использоваться в ответах API.
+```bash
+MOVIE_BASE_URL=http://host.docker.internal:9000 docker compose up --build
+```
 
-Стенд не возвращает жанры и актёров, отдельного эндпоинта для них нет. Их хранение и связи с фильмами в ДЗ 5 не требуются и на оценку не влияют. Вручную дополнять данные или получать их из других источников не нужно.
+## Переменные окружения
 
-### Конфигурация
+| Переменная        | Обязательна | По умолчанию                | Назначение                          |
+|-------------------|-------------|-----------------------------|-------------------------------------|
+| `MOVIE_BASE_URL`  | нет         | `https://homeworksite.site` | базовый URL фильм-стенда            |
+| `HTTP_ADDR`       | нет         | `:8080`                     | адрес HTTP-сервера                  |
+| `GRPC_ADDR`       | нет         | `:9090`                     | адрес gRPC-сервера                  |
+| `DATABASE_URL`    | да          | —                           | DSN PostgreSQL                      |
+| `REDIS_ADDR`      | да          | —                           | адрес Redis в формате `host:port`   |
 
-Сервис должен читать конфигурацию из переменных окружения:
+## API
 
-- `MOVIE_BASE_URL` — базовый URL внешнего фильм-стенда;
-- `HTTP_ADDR` — адрес HTTP-сервера;
-- `DATABASE_URL` — строка подключения (DSN) к PostgreSQL.
+```bash
+curl "http://127.0.0.1:8080/load-movies?from=1&to=3"
+curl "http://127.0.0.1:8080/last-movie"
+curl "http://127.0.0.1:8080/search?q=Solaris"
+curl "http://127.0.0.1:8080/search?q=Andrei"
+curl "http://127.0.0.1:8080/search?q=Tarkovsky"
+curl "http://127.0.0.1:8080/search?q=SOLARIS"
+```
 
-Для `MOVIE_BASE_URL` и `HTTP_ADDR` сохраняются требования ДЗ 3, включая значения по умолчанию, приоритет окружения и запуск без обязательных CLI-аргументов.
+- `/load-movies` — JSON-массив фильмов из диапазона `[from; to]`;
+- `/last-movie` — последний фильм из PostgreSQL;
+- `/search` — JSON-массив фильмов по ключевому слову;
 
-- Нужно добавить SQL-миграции для создания схемы хранения фильмов. При старте сервис должен подготовить схему до начала синхронизации.
-- Если фильм уже есть в БД, повторная синхронизация не должна создавать дубликаты. Внешний фильм-стенд используется только для обновления локальной БД.
+gRPC:
 
-### Критерии оценивания
+```bash
+grpcurl -plaintext -proto proto/movie.proto 127.0.0.1:9090 movie.MovieService/GetLastMovie
+grpcurl -plaintext -proto proto/movie.proto -d '{"from":1,"to":3}' 127.0.0.1:9090 movie.MovieService/LoadMovies
+```
 
-6 баллов — PostgreSQL стал основным источником данных. Добавлены миграции и схема хранения фильмов с полями id, title, year, director. При старте сервис находит последний фильм на стенде и загружает отсутствующие фильмы в БД; повторная синхронизация не создаёт дубликаты. Все HTTP/gRPC методы сохранили контракт и читают данные из БД, внешний стенд используется только для синхронизации. Конфигурация читается из окружения по требованиям задания.
+## Миграции
 
-5 баллов — Основные требования выполнены, но есть небольшой недочёт: например, некорректно применяется одно из значений конфигурации по умолчанию. Синхронизация, хранение без дублей и чтение через оба API работают.
+```bash
+goose -dir migrations postgres "$DATABASE_URL" status
+goose -dir migrations postgres "$DATABASE_URL" up
+```
 
-4 балла — Фильмы сохраняются в PostgreSQL и доступны через API, но не выполнено одно из существенных требований: нет миграций, сохраняются не все обязательные поля фильма, либо синхронизация не запускается автоматически при старте.
+## Локальный запуск без Docker
 
-3 балла — PostgreSQL подключён, но переход на БД выполнен частично: часть методов продолжает читать фильмы со стенда, синхронизация пропускает отсутствующие фильмы или повторный запуск создаёт дубликаты.
+```bash
+docker compose up -d postgres redis
 
-0–2 балла — Работа не сдана, код не компилируется или сервис не запускается. Либо PostgreSQL фактически не используется: фильмы не сохраняются в БД или их нельзя получить через API.
+export DATABASE_URL='postgres://postgres:postgres@127.0.0.1:5432/movies?sslmode=disable'
+export REDIS_ADDR='127.0.0.1:6379'
+export MOVIE_BASE_URL='https://homeworksite.site'
+export HTTP_ADDR='127.0.0.1:8080'
+export GRPC_ADDR='127.0.0.1:9090'
 
-Отметка за задание снижается при более поздней сдаче задания (1 балл за каждые 2 недели опоздания).
+go run ./cmd/server
+```
+
+## Kubernetes
+
+### Предварительно
+
+Собери образ:
+   ```bash
+   docker build -t film-searcher:latest .
+   ```
+   Для minikube/kind образ нужно загрузить в кластер:
+   ```bash
+   minikube image load film-searcher:latest
+   # или
+   kind load docker-image film-searcher:latest
+   ```
+
+### Применение манифестов
+
+```bash
+kubectl apply -f k8s/
+kubectl get pods
+kubectl get svc
+kubectl get endpoints catalog-service
+```
+
+### Доступ к API
+
+```bash
+kubectl port-forward svc/catalog-service 8080:8080
+curl "http://127.0.0.1:8080/load-movies?from=1&to=3"
+```
+
+### Пример запроса при двух готовых репликах
+
+```bash
+$ kubectl get pods -l app=catalog-service
+NAME                               READY   STATUS    RESTARTS
+catalog-service-6f7b9c8d5-abcde    1/1     Running   0
+catalog-service-6f7b9c8d5-fghij    1/1     Running   0
+
+$ kubectl get endpoints catalog-service
+NAME              ENDPOINTS                         AGE
+catalog-service   10.1.0.12:8080,10.1.0.13:8080    1m
+
+$ kubectl port-forward svc/catalog-service 8080:8080 &
+$ curl -s "http://127.0.0.1:8080/load-movies?from=1&to=2"
+[
+  {"id":1,"title":"Solaris","year":1972,"director":"Andrei Tarkovsky"},
+  {"id":2,"title":"Spirited Away","year":2001,"director":"Hayao Miyazaki"}
+]
+```
+
+### Изменение числа реплик
+
+```bash
+kubectl scale deployment/catalog-service --replicas=3
+kubectl get pods -l app=catalog-service
+```
+
+### Переопределение MOVIE_BASE_URL в Kubernetes
+
+Значение по умолчанию задано в ConfigMap `catalog-config`. Переопределить:
+
+```bash
+kubectl set env deployment/catalog-service MOVIE_BASE_URL=http://mock-stand:9000
+kubectl rollout status deployment/catalog-service
+```
+
+Или поправить ConfigMap и перезапустить:
+
+```bash
+kubectl edit configmap catalog-config
+kubectl rollout restart deployment/catalog-service
+```
+
+### Удаление
+
+```bash
+kubectl delete -f k8s/
+```
