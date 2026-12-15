@@ -1,0 +1,6 @@
+.git
+.gocache
+.idea
+*.exe
+README.md
+k8s
