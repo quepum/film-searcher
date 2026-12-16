@@ -30,6 +30,8 @@ MOVIE_BASE_URL=http://host.docker.internal:9000 docker compose up --build
 
 Страница результатов возвращает `Content-Type: text/html` и показывает найденные фильмы. Если ничего не найдено, выводится понятное сообщение. HTML-handler использует существующую бизнес-логику `SearchMovies`, отдельного поиска внутри него нет.
 
+https://github.com/user-attachments/assets/0975c33b-534f-4f0d-83f5-780b9329f952
+
 ## Переменные окружения
 
 | Переменная        | Обязательна | По умолчанию                | Назначение                          |
