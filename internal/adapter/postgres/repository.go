@@ -64,10 +64,15 @@ func (r *MovieRepository) IDs(ctx context.Context) ([]int, error) {
 
 func (r *MovieRepository) Save(ctx context.Context, movie domain.Movie) error {
 	return r.q.UpsertMovie(ctx, db.UpsertMovieParams{
-		ID:       int64(movie.ID),
-		Title:    movie.Title,
-		Year:     int32(movie.Year),
-		Director: movie.Director,
+		ID:              int64(movie.ID),
+		Title:           movie.Title,
+		Year:            int32(movie.Year),
+		Director:        movie.Director,
+		Genre:           movie.Genre,
+		DurationMinutes: movie.DurationMinutes,
+		WikidataID:      movie.WikidataID,
+		PosterImageUrl:  movie.PosterImageURL,
+		Ratings:         movie.Ratings,
 	})
 }
 
@@ -108,9 +113,14 @@ func (r *MovieRepository) GetByIDs(ctx context.Context, ids []int) ([]domain.Mov
 
 func toDomain(m db.Movie) domain.Movie {
 	return domain.Movie{
-		ID:       int(m.ID),
-		Title:    m.Title,
-		Year:     int(m.Year),
-		Director: m.Director,
+		ID:              int(m.ID),
+		Title:           m.Title,
+		Year:            int(m.Year),
+		Director:        m.Director,
+		Genre:           m.Genre,
+		DurationMinutes: m.DurationMinutes,
+		WikidataID:      m.WikidataID,
+		PosterImageURL:  m.PosterImageUrl,
+		Ratings:         m.Ratings,
 	}
 }

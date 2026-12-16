@@ -10,7 +10,7 @@ import (
 )
 
 const getLastMovie = `-- name: GetLastMovie :one
-SELECT id, title, year, director
+SELECT id, title, year, director, genre, duration_minutes, wikidata_id, poster_image_url, ratings
 FROM movies
 ORDER BY id DESC
     LIMIT 1
@@ -24,12 +24,17 @@ func (q *Queries) GetLastMovie(ctx context.Context) (Movie, error) {
 		&i.Title,
 		&i.Year,
 		&i.Director,
+		&i.Genre,
+		&i.DurationMinutes,
+		&i.WikidataID,
+		&i.PosterImageUrl,
+		&i.Ratings,
 	)
 	return i, err
 }
 
 const listAllMovies = `-- name: ListAllMovies :many
-SELECT id, title, year, director
+SELECT id, title, year, director, genre, duration_minutes, wikidata_id, poster_image_url, ratings
 FROM movies
 ORDER BY id
 `
@@ -48,6 +53,11 @@ func (q *Queries) ListAllMovies(ctx context.Context) ([]Movie, error) {
 			&i.Title,
 			&i.Year,
 			&i.Director,
+			&i.Genre,
+			&i.DurationMinutes,
+			&i.WikidataID,
+			&i.PosterImageUrl,
+			&i.Ratings,
 		); err != nil {
 			return nil, err
 		}
@@ -86,7 +96,7 @@ func (q *Queries) ListMovieIDs(ctx context.Context) ([]int64, error) {
 }
 
 const listMoviesByIDs = `-- name: ListMoviesByIDs :many
-SELECT id, title, year, director
+SELECT id, title, year, director, genre, duration_minutes, wikidata_id, poster_image_url, ratings
 FROM movies
 WHERE id = ANY($1::bigint[])
 ORDER BY id
@@ -106,6 +116,11 @@ func (q *Queries) ListMoviesByIDs(ctx context.Context, dollar_1 []int64) ([]Movi
 			&i.Title,
 			&i.Year,
 			&i.Director,
+			&i.Genre,
+			&i.DurationMinutes,
+			&i.WikidataID,
+			&i.PosterImageUrl,
+			&i.Ratings,
 		); err != nil {
 			return nil, err
 		}
@@ -118,7 +133,7 @@ func (q *Queries) ListMoviesByIDs(ctx context.Context, dollar_1 []int64) ([]Movi
 }
 
 const listMoviesRange = `-- name: ListMoviesRange :many
-SELECT id, title, year, director
+SELECT id, title, year, director, genre, duration_minutes, wikidata_id, poster_image_url, ratings
 FROM movies
 WHERE id BETWEEN $1 AND $2
 ORDER BY id
@@ -143,6 +158,11 @@ func (q *Queries) ListMoviesRange(ctx context.Context, arg ListMoviesRangeParams
 			&i.Title,
 			&i.Year,
 			&i.Director,
+			&i.Genre,
+			&i.DurationMinutes,
+			&i.WikidataID,
+			&i.PosterImageUrl,
+			&i.Ratings,
 		); err != nil {
 			return nil, err
 		}
@@ -155,19 +175,29 @@ func (q *Queries) ListMoviesRange(ctx context.Context, arg ListMoviesRangeParams
 }
 
 const upsertMovie = `-- name: UpsertMovie :exec
-INSERT INTO movies (id, title, year, director)
-VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO
+INSERT INTO movies (id, title, year, director, genre, duration_minutes, wikidata_id, poster_image_url, ratings)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (id) DO
 UPDATE
     SET title = EXCLUDED.title,
     year = EXCLUDED.year,
-    director = EXCLUDED.director
+    director = EXCLUDED.director,
+    genre = EXCLUDED.genre,
+    duration_minutes = EXCLUDED.duration_minutes,
+    wikidata_id = EXCLUDED.wikidata_id,
+    poster_image_url = EXCLUDED.poster_image_url,
+    ratings = EXCLUDED.ratings
 `
 
 type UpsertMovieParams struct {
-	ID       int64
-	Title    string
-	Year     int32
-	Director string
+	ID              int64
+	Title           string
+	Year            int32
+	Director        string
+	Genre           *string
+	DurationMinutes *int32
+	WikidataID      *string
+	PosterImageUrl  *string
+	Ratings         *float64
 }
 
 func (q *Queries) UpsertMovie(ctx context.Context, arg UpsertMovieParams) error {
@@ -176,6 +206,11 @@ func (q *Queries) UpsertMovie(ctx context.Context, arg UpsertMovieParams) error 
 		arg.Title,
 		arg.Year,
 		arg.Director,
+		arg.Genre,
+		arg.DurationMinutes,
+		arg.WikidataID,
+		arg.PosterImageUrl,
+		arg.Ratings,
 	)
 	return err
 }

@@ -5,7 +5,11 @@ import (
 	"errors"
 	"film-searcher/internal/domain"
 	"fmt"
+
+	"golang.org/x/sync/errgroup"
 )
+
+const syncWorkers = 16
 
 type Service struct {
 	provider MovieProvider
@@ -70,6 +74,14 @@ func (s *Service) findLastOnStand(ctx context.Context) (int, error) {
 	return lastFound, nil
 }
 
+func hasDetails(m domain.Movie) bool {
+	return m.Genre != nil ||
+		m.DurationMinutes != nil ||
+		m.WikidataID != nil ||
+		m.PosterImageURL != nil ||
+		m.Ratings != nil
+}
+
 func (s *Service) Sync(ctx context.Context) error {
 	last, err := s.findLastOnStand(ctx)
 	if err != nil {
@@ -79,29 +91,39 @@ func (s *Service) Sync(ctx context.Context) error {
 		return err
 	}
 
-	existing, err := s.repo.IDs(ctx)
+	existing, err := s.repo.All(ctx)
 	if err != nil {
-		return fmt.Errorf("load existing ids: %w", err)
+		return fmt.Errorf("load existing movies: %w", err)
 	}
-	have := make(map[int]bool, len(existing))
-	for _, id := range existing {
-		have[id] = true
+	upToDate := make(map[int]bool, len(existing))
+	for _, m := range existing {
+		if hasDetails(m) {
+			upToDate[m.ID] = true
+		}
 	}
 
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(syncWorkers)
+
 	for id := 1; id <= last; id++ {
-		if have[id] {
+		if upToDate[id] {
 			continue
 		}
-		m, err := s.provider.GetMovie(ctx, id)
-		if err != nil {
-			if errors.Is(err, domain.ErrMovieNotFound) {
-				continue
+		id := id
+		g.Go(func() error {
+			m, err := s.provider.GetMovie(gctx, id)
+			if err != nil {
+				if errors.Is(err, domain.ErrMovieNotFound) {
+					return nil
+				}
+				return fmt.Errorf("fetch movie %d: %w", id, err)
 			}
-			return fmt.Errorf("fetch movie %d: %w", id, err)
-		}
-		if err := s.repo.Save(ctx, m); err != nil {
-			return fmt.Errorf("save movie %d: %w", id, err)
-		}
+			if err := s.repo.Save(gctx, m); err != nil {
+				return fmt.Errorf("save movie %d: %w", id, err)
+			}
+			return nil
+		})
 	}
-	return nil
+
+	return g.Wait()
 }

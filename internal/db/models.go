@@ -5,8 +5,13 @@
 package db
 
 type Movie struct {
-	ID       int64
-	Title    string
-	Year     int32
-	Director string
+	ID              int64
+	Title           string
+	Year            int32
+	Director        string
+	Genre           *string
+	DurationMinutes *int32
+	WikidataID      *string
+	PosterImageUrl  *string
+	Ratings         *float64
 }

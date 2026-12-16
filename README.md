@@ -1,6 +1,6 @@
 # Film Searcher
 
-Сервис на Go: синхронизирует фильмы с внешнего стенда в PostgreSQL, отдаёт их по HTTP/gRPC.
+Сервис на Go: синхронизирует фильмы с внешнего стенда в PostgreSQL, отдаёт их по HTTP/gRPC и предоставляет простой HTML-поиск по названию фильма и имени режиссёра.
 
 ## Быстрый старт: Docker Compose
 
@@ -10,13 +10,25 @@
 docker compose up --build
 ```
 
-Swagger UI: <http://localhost:8080/swagger/index.html>.
+- веб-интерфейс: <http://localhost:8080/>;
+- Swagger UI: <http://localhost:8080/swagger/index.html>.
 
 Переопределить фильм-стенд при запуске:
 
 ```bash
 MOVIE_BASE_URL=http://host.docker.internal:9000 docker compose up --build
 ```
+
+## Веб-интерфейс
+
+Откройте <http://localhost:8080/>. На странице есть форма с полем `name="q"`, методом `GET` и `action="/results"`.
+
+Примеры запросов:
+
+- <http://localhost:8080/results?q=Solaris> — поиск по названию;
+- <http://localhost:8080/results?q=Tarkovsky> — поиск по имени режиссёра.
+
+Страница результатов возвращает `Content-Type: text/html` и показывает найденные фильмы. Если ничего не найдено, выводится понятное сообщение. HTML-handler использует существующую бизнес-логику `SearchMovies`, отдельного поиска внутри него нет.
 
 ## Переменные окружения
 
@@ -29,6 +41,18 @@ MOVIE_BASE_URL=http://host.docker.internal:9000 docker compose up --build
 | `REDIS_ADDR`      | да          | —                           | адрес Redis в формате `host:port`   |
 
 ## API
+
+### HTML
+
+```bash
+curl "http://127.0.0.1:8080/"
+curl "http://127.0.0.1:8080/results?q=Solaris"
+```
+
+- `GET /` — страница с формой поиска;
+- `GET /results?q=...` — HTML-страница с результатами поиска.
+
+### JSON HTTP
 
 ```bash
 curl "http://127.0.0.1:8080/load-movies?from=1&to=3"
@@ -43,14 +67,53 @@ curl "http://127.0.0.1:8080/search?q=SOLARIS"
 - `/last-movie` — последний фильм из PostgreSQL;
 - `/search` — JSON-массив фильмов по ключевому слову;
 
-gRPC:
+```json
+[
+  {
+    "id": 1,
+    "title": "Solaris",
+    "year": 1972,
+    "director": "Andrei Tarkovsky",
+    "genre": "science fiction",
+    "duration_minutes": 167,
+    "wikidata_id": "Q29658",
+    "poster_image_url": "https://example.com/poster.jpg",
+    "ratings": 8.5
+  }
+]
+```
+
+### gRPC
 
 ```bash
 grpcurl -plaintext -proto proto/movie.proto 127.0.0.1:9090 movie.MovieService/GetLastMovie
 grpcurl -plaintext -proto proto/movie.proto -d '{"from":1,"to":3}' 127.0.0.1:9090 movie.MovieService/LoadMovies
 ```
 
+## Тесты
+
+Запуск всех тестов:
+
+```bash
+go test ./...
+```
+
+Замер общего покрытия:
+
+```bash
+go test -coverpkg=./... -coverprofile=coverage.out ./...
+go tool cover -func=coverage.out
+```
+
+Просмотр отчёта в браузере:
+
+```bash
+go tool cover -html=coverage.out
+```
+
 ## Миграции
+
+Миграции встроены в бинарник и применяются автоматически при старте приложения. Для ручного управления можно использовать `goose`:
 
 ```bash
 goose -dir migrations postgres "$DATABASE_URL" status
@@ -70,6 +133,8 @@ export GRPC_ADDR='127.0.0.1:9090'
 
 go run ./cmd/server
 ```
+
+После запуска откройте <http://127.0.0.1:8080/>.
 
 ## Kubernetes
 
@@ -95,11 +160,17 @@ kubectl get svc
 kubectl get endpoints catalog-service
 ```
 
-### Доступ к API
+### Доступ к API и веб-интерфейсу
 
 ```bash
 kubectl port-forward svc/catalog-service 8080:8080
+```
+
+Откройте <http://127.0.0.1:8080/> или проверьте API:
+
+```bash
 curl "http://127.0.0.1:8080/load-movies?from=1&to=3"
+curl "http://127.0.0.1:8080/results?q=Solaris"
 ```
 
 ### Пример запроса при двух готовых репликах
