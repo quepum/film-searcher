@@ -1,11 +1,14 @@
 package http
 
 import (
+	"bytes"
 	"context"
+	"embed"
 	"encoding/json"
 	"errors"
 	"film-searcher/internal/domain"
 	"film-searcher/internal/usecase"
+	"html/template"
 	"net/http"
 	"sort"
 	"strconv"
@@ -13,23 +16,79 @@ import (
 	"time"
 )
 
+//go:embed templates/*.html
+var templatesFS embed.FS
+
+var defaultTemplates = template.Must(template.ParseFS(templatesFS, "templates/*.html"))
+
 // Handler is the HTTP transport adapter.
 type Handler struct {
-	uc      usecase.MovieUseCase
-	timeout time.Duration
+	uc        usecase.MovieUseCase
+	timeout   time.Duration
+	templates *template.Template
 }
 
 func New(uc usecase.MovieUseCase, timeout time.Duration) *Handler {
 	return &Handler{
-		uc:      uc,
-		timeout: timeout,
+		uc:        uc,
+		timeout:   timeout,
+		templates: defaultTemplates,
 	}
 }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /{$}", h.searchPage)
+	mux.HandleFunc("GET /results", h.searchResults)
 	mux.HandleFunc("GET /load-movies", h.loadMovies)
 	mux.HandleFunc("GET /last-movie", h.lastMovie)
 	mux.HandleFunc("GET /search", h.search)
+}
+
+type resultsPage struct {
+	Query  string
+	Movies []domain.Movie
+}
+
+func (h *Handler) searchPage(w http.ResponseWriter, r *http.Request) {
+	h.render(w, "search.html", nil)
+}
+
+func (h *Handler) searchResults(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query().Get("q")
+	if strings.TrimSpace(q) == "" {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), h.timeout)
+	defer cancel()
+
+	movies, err := h.uc.SearchMovies(ctx, q)
+	if err != nil {
+		if errors.Is(err, domain.ErrInvalidQuery) {
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		writeError(w, err)
+		return
+	}
+	if movies == nil {
+		movies = []domain.Movie{}
+	}
+
+	h.render(w, "results.html", resultsPage{Query: q, Movies: movies})
+}
+
+func (h *Handler) render(w http.ResponseWriter, name string, data any) {
+	var buf bytes.Buffer
+	if err := h.templates.ExecuteTemplate(&buf, name, data); err != nil {
+		http.Error(w, "template error", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(buf.Bytes())
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
